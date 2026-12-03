@@ -1,0 +1,29 @@
+check,severity,violations,share_percent,description
+invalid_scheduled_elapsed,error,1,0.0014285714285714286,Плановая продолжительность должна быть положительной
+invalid_month,error,0,0.0,Месяц вне диапазона 1–12
+invalid_day_of_week,error,0,0.0,День недели вне диапазона 1–7
+invalid_day_of_month,error,0,0.0,День месяца вне диапазона 1–31
+invalid_cancelled,error,0,0.0,Cancelled должно принимать 0 или 1
+invalid_diverted,error,0,0.0,Diverted должно принимать 0 или 1
+invalid_distance,error,0,0.0,Расстояние должно быть положительным
+invalid_actual_elapsed,error,0,0.0,Фактическая продолжительность должна быть положительной
+invalid_air_time,error,0,0.0,Время в воздухе должно быть положительным для выполненного рейса
+negative_taxi_in,error,0,0.0,TaxiIn не может быть отрицательным
+negative_taxi_out,error,0,0.0,TaxiOut не может быть отрицательным
+missing_origin,error,0,0.0,Отсутствует аэропорт отправления
+missing_destination,error,0,0.0,Отсутствует аэропорт назначения
+negative_delay_reason,error,0,0.0,Компонента причины задержки не может быть отрицательной
+extreme_taxi_out,warning,11,0.015714285714285712,Время TaxiOut превышает 180 минут
+same_origin_destination,warning,0,0.0,Аэропорт отправления совпадает с аэропортом назначения
+elapsed_balance_violation,warning,0,0.0,"Фактическая продолжительность не согласуется с AirTime, TaxiOut и TaxiIn"
+delay_balance_violation,warning,0,0.0,ArrDelay не согласуется с DepDelay и продолжительностью рейса
+cancelled_with_arrival_time,warning,0,0.0,У отменённого рейса указано фактическое время прибытия
+cancelled_with_air_time,warning,0,0.0,У отменённого рейса указано время в воздухе
+cancelled_without_code,warning,0,0.0,У отменённого рейса отсутствует код причины
+noncancelled_with_code,warning,0,0.0,Код отмены указан у неотменённого рейса
+cancelled_and_diverted,warning,0,0.0,Рейс одновременно помечен отменённым и перенаправленным
+full_duplicates,warning,0,0.0,Полностью повторяющиеся строки
+possible_key_duplicates,warning,0,0.0,Повтор по предполагаемому составному ключу
+extreme_departure_delay,warning,0,0.0,Модуль задержки отправления превышает 24 часа
+extreme_arrival_delay,warning,0,0.0,Модуль задержки прибытия превышает 24 часа
+diverted_with_arrival_delay,information,0,0.0,У перенаправленного рейса заполнена ArrDelay
