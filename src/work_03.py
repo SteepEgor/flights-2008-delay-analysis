@@ -40,7 +40,6 @@ FIGURES_DIR = BASE / "figures"
 for directory in (PROCESSED_DIR, REPORTS_DIR, FIGURES_DIR):
     directory.mkdir(parents=True, exist_ok=True)
 
-print("Корень проекта:", BASE)
 
 # %% [markdown]
 # ## Шаг 1. Загрузка преобразованных данных
@@ -59,12 +58,24 @@ display(df[["FlightDate", "UniqueCarrier", "Origin", "Dest", "CRSDepTime", "ArrD
 quality_results = []
 
 
-def register_check(check_name, mask, severity, description):
+def register_check(check_name, mask, severity, description, base_mask=None):
+    if base_mask is None:
+        base_mask = pd.Series(True, index=df.index)
+    base_rows = int(base_mask.sum())
+    violations = int(mask.sum())
+    if base_rows == 0:
+        status = "неприменимо (база 0 строк)"
+    elif violations > 0:
+        status = "применимо: нарушения есть"
+    else:
+        status = "применимо: выполнено, чисто"
     quality_results.append({
         "check": check_name,
         "severity": severity,
-        "violations": int(mask.sum()),
-        "share_percent": float(mask.mean() * 100),
+        "base_rows": base_rows,
+        "violations": violations,
+        "share_percent": float(violations / base_rows * 100) if base_rows else np.nan,
+        "status": status,
         "description": description,
     })
 
@@ -73,13 +84,16 @@ def register_check(check_name, mask, severity, description):
 # ## Шаг 3. Проверка календарных диапазонов
 
 # %%
-invalid_month = ~df["Month"].between(1, 12)
-invalid_day_of_week = ~df["DayOfWeek"].between(1, 7)
-invalid_day_of_month = ~df["DayofMonth"].between(1, 31)
+invalid_month = df["Month"].notna() & ~df["Month"].between(1, 12)
+invalid_day_of_week = df["DayOfWeek"].notna() & ~df["DayOfWeek"].between(1, 7)
+invalid_day_of_month = df["DayofMonth"].notna() & ~df["DayofMonth"].between(1, 31)
 
-register_check("invalid_month", invalid_month, "error", "Месяц вне диапазона 1–12")
-register_check("invalid_day_of_week", invalid_day_of_week, "error", "День недели вне диапазона 1–7")
-register_check("invalid_day_of_month", invalid_day_of_month, "error", "День месяца вне диапазона 1–31")
+register_check("invalid_month", invalid_month, "error", "Месяц вне диапазона 1–12",
+               base_mask=df["Month"].notna())
+register_check("invalid_day_of_week", invalid_day_of_week, "error", "День недели вне диапазона 1–7",
+               base_mask=df["DayOfWeek"].notna())
+register_check("invalid_day_of_month", invalid_day_of_month, "error", "День месяца вне диапазона 1–31",
+               base_mask=df["DayofMonth"].notna())
 
 print("Некорректных календарных значений:", int(
     invalid_month.sum() + invalid_day_of_week.sum() + invalid_day_of_month.sum()))
@@ -87,14 +101,22 @@ print("Некорректных дат (FlightDate):", int(df["FlightDate"].isna
 print("Несоответствий дня недели:", int(df["DayOfWeekMismatch"].sum()))
 
 # %% [markdown]
+# Диапазонные проверки записаны как `notna() & ~between(...)`: пропуск в календарном поле не
+# трактуется как выход за диапазон (иначе `~between` для NaN дал бы True). Пропуски календарных
+# полей контролируются отдельно через `FlightDate.isna()`. В этом наборе пропусков в календарных
+# полях нет, поэтому результат не меняется, но запись переносима на наборы с пропусками.
+
+# %% [markdown]
 # ## Шаг 4. Проверка бинарных полей
 
 # %%
-invalid_cancelled = ~df["Cancelled"].isin([0, 1])
-invalid_diverted = ~df["Diverted"].isin([0, 1])
+invalid_cancelled = df["Cancelled"].notna() & ~df["Cancelled"].isin([0, 1])
+invalid_diverted = df["Diverted"].notna() & ~df["Diverted"].isin([0, 1])
 
-register_check("invalid_cancelled", invalid_cancelled, "error", "Cancelled должно принимать 0 или 1")
-register_check("invalid_diverted", invalid_diverted, "error", "Diverted должно принимать 0 или 1")
+register_check("invalid_cancelled", invalid_cancelled, "error", "Cancelled должно принимать 0 или 1",
+               base_mask=df["Cancelled"].notna())
+register_check("invalid_diverted", invalid_diverted, "error", "Diverted должно принимать 0 или 1",
+               base_mask=df["Diverted"].notna())
 
 print("Значения Cancelled:", df["Cancelled"].value_counts().to_dict())
 print("Значения Diverted:", df["Diverted"].value_counts().to_dict())
@@ -110,15 +132,21 @@ invalid_air_time = df["AirTime"].notna() & (df["AirTime"] <= 0)
 negative_taxi_in = df["TaxiIn"].notna() & (df["TaxiIn"] < 0)
 negative_taxi_out = df["TaxiOut"].notna() & (df["TaxiOut"] < 0)
 
-register_check("invalid_distance", invalid_distance, "error", "Расстояние должно быть положительным")
+register_check("invalid_distance", invalid_distance, "error", "Расстояние должно быть положительным",
+               base_mask=df["Distance"].notna())
 register_check("invalid_scheduled_elapsed", invalid_scheduled_elapsed, "error",
-               "Плановая продолжительность должна быть положительной")
+               "Плановая продолжительность должна быть положительной",
+               base_mask=df["CRSElapsedTime"].notna())
 register_check("invalid_actual_elapsed", invalid_actual_elapsed, "error",
-               "Фактическая продолжительность должна быть положительной")
+               "Фактическая продолжительность должна быть положительной",
+               base_mask=df["ActualElapsedTime"].notna())
 register_check("invalid_air_time", invalid_air_time, "error",
-               "Время в воздухе должно быть положительным для выполненного рейса")
-register_check("negative_taxi_in", negative_taxi_in, "error", "TaxiIn не может быть отрицательным")
-register_check("negative_taxi_out", negative_taxi_out, "error", "TaxiOut не может быть отрицательным")
+               "Время в воздухе должно быть положительным для выполненного рейса",
+               base_mask=df["AirTime"].notna())
+register_check("negative_taxi_in", negative_taxi_in, "error", "TaxiIn не может быть отрицательным",
+               base_mask=df["TaxiIn"].notna())
+register_check("negative_taxi_out", negative_taxi_out, "error", "TaxiOut не может быть отрицательным",
+               base_mask=df["TaxiOut"].notna())
 
 display(df.loc[invalid_scheduled_elapsed,
                ["FlightDate", "UniqueCarrier", "FlightNum", "Origin", "Dest",
@@ -143,7 +171,8 @@ missing_origin = df["Origin"].isna()
 missing_destination = df["Dest"].isna()
 
 register_check("same_origin_destination", same_origin_destination, "warning",
-               "Аэропорт отправления совпадает с аэропортом назначения")
+               "Аэропорт отправления совпадает с аэропортом назначения",
+               base_mask=df["Origin"].notna() & df["Dest"].notna())
 register_check("missing_origin", missing_origin, "error", "Отсутствует аэропорт отправления")
 register_check("missing_destination", missing_destination, "error", "Отсутствует аэропорт назначения")
 
@@ -165,7 +194,8 @@ elapsed_balance_violation = (
 )
 
 register_check("elapsed_balance_violation", elapsed_balance_violation, "warning",
-               "Фактическая продолжительность не согласуется с AirTime, TaxiOut и TaxiIn")
+               "Фактическая продолжительность не согласуется с AirTime, TaxiOut и TaxiIn",
+               base_mask=completed_mask & df["ElapsedBalance"].notna())
 
 display(df.loc[completed_mask, "ElapsedBalance"].describe(percentiles=[0.01, 0.05, 0.95, 0.99]))
 
@@ -196,7 +226,8 @@ delay_balance_violation = (
 )
 
 register_check("delay_balance_violation", delay_balance_violation, "warning",
-               "ArrDelay не согласуется с DepDelay и продолжительностью рейса")
+               "ArrDelay не согласуется с DepDelay и продолжительностью рейса",
+               base_mask=completed_mask & df["DelayBalance"].notna())
 
 display(df.loc[completed_mask, "DelayBalance"].describe(percentiles=[0.01, 0.05, 0.95, 0.99]))
 
@@ -242,13 +273,17 @@ cancelled_without_code = cancelled_mask & df["CancellationCode"].isna()
 noncancelled_with_code = (df["Cancelled"] == 0) & df["CancellationCode"].notna()
 
 register_check("cancelled_with_arrival_time", cancelled_with_arrival_time, "warning",
-               "У отменённого рейса указано фактическое время прибытия")
+               "У отменённого рейса указано фактическое время прибытия",
+               base_mask=cancelled_mask)
 register_check("cancelled_with_air_time", cancelled_with_air_time, "warning",
-               "У отменённого рейса указано время в воздухе")
+               "У отменённого рейса указано время в воздухе",
+               base_mask=cancelled_mask)
 register_check("cancelled_without_code", cancelled_without_code, "warning",
-               "У отменённого рейса отсутствует код причины")
+               "У отменённого рейса отсутствует код причины",
+               base_mask=cancelled_mask)
 register_check("noncancelled_with_code", noncancelled_with_code, "warning",
-               "Код отмены указан у неотменённого рейса")
+               "Код отмены указан у неотменённого рейса",
+               base_mask=(df["Cancelled"] == 0))
 
 print("Отменённых рейсов:", int(cancelled_mask.sum()))
 print("Распределение кодов отмены:")
@@ -270,9 +305,11 @@ diverted_with_normal_arrival_delay = diverted_mask & df["ArrDelay"].notna()
 cancelled_and_diverted = (df["Cancelled"] == 1) & (df["Diverted"] == 1)
 
 register_check("diverted_with_arrival_delay", diverted_with_normal_arrival_delay, "information",
-               "У перенаправленного рейса заполнена ArrDelay")
+               "У перенаправленного рейса заполнена ArrDelay",
+               base_mask=diverted_mask & df["ArrDelay"].notna())
 register_check("cancelled_and_diverted", cancelled_and_diverted, "warning",
-               "Рейс одновременно помечен отменённым и перенаправленным")
+               "Рейс одновременно помечен отменённым и перенаправленным",
+               base_mask=df["Cancelled"].notna() & df["Diverted"].notna())
 
 print("Перенаправленных рейсов:", int(diverted_mask.sum()))
 print("Одновременно отменённых и перенаправленных:", int(cancelled_and_diverted.sum()))
@@ -293,15 +330,17 @@ display((df.loc[diverted_mask, ["DepTime", "ArrTime", "ActualElapsedTime",
 # %%
 delay_reason_columns = ["CarrierDelay", "WeatherDelay", "NASDelay", "SecurityDelay", "LateAircraftDelay"]
 
-negative_delay_reason = (df[delay_reason_columns] < 0).any(axis=1)
+reason_available = df[delay_reason_columns].notna().any(axis=1)
+negative_delay_reason = (
+    df[delay_reason_columns].notna() & (df[delay_reason_columns] < 0)
+).any(axis=1)
 
 register_check("negative_delay_reason", negative_delay_reason, "error",
-               "Компонента причины задержки не может быть отрицательной")
+               "Компонента причины задержки не может быть отрицательной",
+               base_mask=reason_available)
 
 df["DelayReasonSum"] = df[delay_reason_columns].sum(axis=1, min_count=1)
 df["DelayReasonBalance"] = df["ArrDelay"] - df["DelayReasonSum"]
-
-reason_available = df[delay_reason_columns].notna().any(axis=1)
 
 display(df.loc[reason_available,
                ["ArrDelay", "DelayReasonSum", "DelayReasonBalance"]].describe().round(2))
@@ -361,11 +400,14 @@ extreme_arrival_delay = df["ArrDelay"].notna() & (df["ArrDelay"].abs() > 24 * 60
 extreme_taxi_out = df["TaxiOut"].notna() & (df["TaxiOut"] > 180)
 
 register_check("extreme_departure_delay", extreme_departure_delay, "warning",
-               "Модуль задержки отправления превышает 24 часа")
+               "Модуль задержки отправления превышает 24 часа",
+               base_mask=df["DepDelay"].notna())
 register_check("extreme_arrival_delay", extreme_arrival_delay, "warning",
-               "Модуль задержки прибытия превышает 24 часа")
+               "Модуль задержки прибытия превышает 24 часа",
+               base_mask=df["ArrDelay"].notna())
 register_check("extreme_taxi_out", extreme_taxi_out, "warning",
-               "Время TaxiOut превышает 180 минут")
+               "Время TaxiOut превышает 180 минут",
+               base_mask=df["TaxiOut"].notna())
 
 print("Максимальная задержка отправления, мин:", df["DepDelay"].max())
 print("Максимальная задержка прибытия, мин:", df["ArrDelay"].max())
@@ -395,7 +437,11 @@ display(quality_table)
 quality_table.to_csv(REPORTS_DIR / "work_03_quality_checks.csv", index=False)
 
 print("Всего проверок:", len(quality_table))
-print("Проверок с нарушениями:", int((quality_table["violations"] > 0).sum()))
+print("Проверок с нарушениями:", int((quality_table["status"] == "применимо: нарушения есть").sum()))
+print("Выполнено без нарушений:",
+      int((quality_table["status"] == "применимо: выполнено, чисто").sum()))
+print("Неприменимо (база 0 строк):",
+      int(quality_table["status"].str.startswith("неприменимо").sum()))
 
 # %% [markdown]
 # ## Шаг 17. Формирование флагов качества строки
@@ -526,42 +572,52 @@ journal.to_csv(REPORTS_DIR / "work_03_journal.csv", index=False)
 # %% [markdown]
 # ## 7. Индивидуальное задание. Вариант 5. Экстремальные значения
 #
-# Показатель — `ArrDelay`. Три способа выявления:
+# Показатель — `ArrDelay`. Способы выявления:
 #
 # 1. предметный порог значительной задержки `ArrDelay ≥ 180` мин;
-# 2. статистическое правило IQR: `ArrDelay > Q3 + 1.5·IQR`;
-# 3. порог по процентилю: `ArrDelay > 99-й процентиль`.
+# 2. верхняя граница IQR: `ArrDelay > Q3 + 1.5·IQR`;
+# 3. нижняя граница IQR: `ArrDelay < Q1 − 1.5·IQR` (для полноты двустороннего правила);
+# 4. порог по процентилю: `ArrDelay > 99-й процентиль`.
 
 # %%
 delay = analysis_df["ArrDelay"]
 
 q1, q3 = delay.quantile(0.25), delay.quantile(0.75)
 iqr = q3 - q1
+lower_iqr = q1 - 1.5 * iqr
 upper_iqr = q3 + 1.5 * iqr
 upper_p99 = delay.quantile(0.99)
 
 mask_subject = analysis_df["ArrDelay"] >= 180
 mask_iqr = analysis_df["ArrDelay"] > upper_iqr
+mask_iqr_lower = analysis_df["ArrDelay"] < lower_iqr
 mask_p99 = analysis_df["ArrDelay"] > upper_p99
 
 methods = pd.DataFrame([
     {"Способ": "Предметный порог 180 мин", "Порог": 180.0,
      "Число рейсов": int(mask_subject.sum()),
      "Доля, %": round(mask_subject.mean() * 100, 2)},
-    {"Способ": "Правило IQR (Q3 + 1,5·IQR)", "Порог": round(upper_iqr, 1),
+    {"Способ": "Верхняя граница IQR (Q3 + 1,5·IQR)", "Порог": round(upper_iqr, 1),
      "Число рейсов": int(mask_iqr.sum()),
      "Доля, %": round(mask_iqr.mean() * 100, 2)},
+    {"Способ": "Нижняя граница IQR (Q1 − 1,5·IQR)", "Порог": round(lower_iqr, 1),
+     "Число рейсов": int(mask_iqr_lower.sum()),
+     "Доля, %": round(mask_iqr_lower.mean() * 100, 2)},
     {"Способ": "99-й процентиль", "Порог": round(upper_p99, 1),
      "Число рейсов": int(mask_p99.sum()),
      "Доля, %": round(mask_p99.mean() * 100, 2)},
 ])
-print(f"Q1 = {q1:.1f}, Q3 = {q3:.1f}, IQR = {iqr:.1f}, верхняя граница IQR = {upper_iqr:.1f}")
+print(f"Q1 = {q1:.1f}, Q3 = {q3:.1f}, IQR = {iqr:.1f}, "
+      f"нижняя граница IQR = {lower_iqr:.1f}, верхняя граница IQR = {upper_iqr:.1f}")
 display(methods)
 
 # %%
 overlap = pd.Series({
-    "IQR-выбросы, не являющиеся значительной задержкой": int((mask_iqr & ~mask_subject).sum()),
-    "Значительные задержки, не попавшие в IQR-выбросы": int((mask_subject & ~mask_iqr).sum()),
+    "Верхних IQR-выбросов (выше 45 мин)": int(mask_iqr.sum()),
+    "Нижних IQR-выбросов (ниже −43 мин)": int(mask_iqr_lower.sum()),
+    "Всего по двустороннему правилу IQR": int((mask_iqr | mask_iqr_lower).sum()),
+    "Верхние IQR-выбросы, не являющиеся значительной задержкой": int((mask_iqr & ~mask_subject).sum()),
+    "Значительные задержки, не попавшие в верхние IQR-выбросы": int((mask_subject & ~mask_iqr).sum()),
     "Максимальная ArrDelay среди IQR-выбросов, мин": float(analysis_df.loc[mask_iqr, "ArrDelay"].max()),
 })
 display(overlap.to_frame("Значение"))
@@ -576,10 +632,8 @@ top_extreme = (
 display(top_extreme.head(15))
 
 # %%
-print("Причины заполнены у IQR-выбросов, %:",
+print("Доля верхних IQR-выбросов с заполненными причинами задержки, %:",
       round(analysis_df.loc[mask_iqr, "DelayReasonSum"].notna().mean() * 100, 1))
-print("Доля рейсов с IQR-выбросом, у которых задержка объяснена категориями:",
-      round((analysis_df.loc[mask_iqr, "DelayReasonSum"].notna()).mean() * 100, 1))
 
 # %%
 fig, ax = plt.subplots(figsize=(10, 4.5))
@@ -596,12 +650,13 @@ plt.show()
 
 # %% [markdown]
 # Сравнение способов. Предметный порог 180 мин выделяет 0,84 % рейсов (575 строк) — это событие,
-# значимое для пассажира и для расписания. Правило IQR даёт порог 45 мин и формально объявляет
-# выбросами 9,1 % рейсов, то есть каждый одиннадцатый; медиана таких «выбросов» — 79 мин, и 90,7 %
-# из них не дотягивают до 180 мин. Статистический критерий при таком распределении почти
-# бесполезен как индикатор аномалии: он измеряет удалённость от медианы, а не необычность события.
-# Поэтому автоматически удалять IQR-выбросы нельзя — среди них преобладают обычные задержки
-# в 50–120 минут.
+# значимое для пассажира и для расписания. Верхняя граница IQR даёт порог 45 мин и формально
+# объявляет выбросами 6 198 рейсов (9,06 %), то есть каждого одиннадцатого; нижняя граница (−43 мин)
+# добавляет ещё 62 рейса (0,09 %), двустороннее правило — 6 260 рейсов (9,15 %). Медиана верхних
+# «выбросов» — 79 мин, и 90,7 % из них не дотягивают до 180 мин. Статистический критерий при таком
+# распределении почти бесполезен как индикатор аномалии: он измеряет удалённость от медианы, а не
+# необычность события. Поэтому автоматически удалять IQR-выбросы нельзя — среди них преобладают
+# обычные задержки в 50–120 минут.
 #
 # Значительные задержки (≥ 180 мин) в подавляющем большинстве объяснены категориями причин, то есть
 # подтверждены источником. Удалению не подлежат ни те, ни другие: удаление допустимо только при
@@ -614,19 +669,24 @@ plt.show()
 # %%
 w03_summary = pd.Series({
     "Всего проверок": f"{len(quality_table)}",
-    "Проверок с нарушениями": f"{int((quality_table['violations'] > 0).sum())}",
+    "Проверок с нарушениями": f"{int((quality_table['status'] == 'применимо: нарушения есть').sum())}",
+    "Выполнено без нарушений": f"{int((quality_table['status'] == 'применимо: выполнено, чисто').sum())}",
+    "Неприменимо (база 0 строк)": f"{int(quality_table['status'].str.startswith('неприменимо').sum())}",
     "Критических ошибок, строк": f"{int(df['HasCriticalError'].sum())}",
     "Предупреждений, строк": f"{int(df['HasQualityWarning'].sum())}",
     "Аналитическая выборка": f"{len(analysis_df)}",
     "Доля от исходного набора, %": f"{len(analysis_df) / len(df) * 100:.2f}",
-    "IQR-выбросов": f"{int(mask_iqr.sum())}",
+    "Верхняя граница IQR (выше 45 мин)": f"{int(mask_iqr.sum())}",
+    "Двустороннее правило IQR": f"{int((mask_iqr | mask_iqr_lower).sum())}",
     "Значительных задержек (≥ 180 мин)": f"{int(mask_subject.sum())}",
 })
 display(w03_summary.to_frame("Значение"))
 
 # %% [markdown]
-# 1. Выполнено 28 проверок; нарушения найдены в двух: отрицательная плановая продолжительность
-#    (1 строка) и `TaxiOut > 180` мин (11 строк).
+# 1. Выполнено 28 проверок: 2 с нарушениями (отрицательная плановая продолжительность — 1 строка;
+#    `TaxiOut > 180` мин — 11 строк), 25 выполнено без нарушений и 1 проверка
+#    (`diverted_with_arrival_delay`) неприменима: в данных нет перенаправленных рейсов с
+#    заполненным `ArrDelay` (база 0 строк).
 # 2. Пропуски в наборе структурные: они объясняются статусом рейса и правилами публикации причин
 #    задержки, а не дефектами регистрации.
 # 3. Балансовые тождества продолжительности и задержек выполняются точно во всех 68 418
@@ -638,8 +698,10 @@ display(w03_summary.to_frame("Значение"))
 #    которые в методике зарегистрированы как `error`, но не входили в итоговый флаг.
 # 7. Aналитическая выборка — 68 417 рейсов: выполненные, неперенаправленные, с известными
 #    задержками и без критических ошибок.
-# 8. Статистический критерий IQR при данном распределении объявляет выбросом каждый восьмой рейс,
-#    поэтому для поиска аномалий он непригоден; предметный порог 180 мин содержательнее.
+# 8. Верхняя граница IQR (45 мин) выделяет 6 198 рейсов (9,06 %) — каждого одиннадцатого;
+#    нижняя граница (−43 мин) добавляет ещё 62 рейса (0,09 %), двустороннее правило — 6 260 (9,15 %).
+#    Для поиска аномалий критерий непригоден; предметный порог 180 мин (575 рейсов, 0,84 %)
+#    содержательнее.
 # 9. Экстремальные значения помечаются, но не удаляются: большая задержка — эксплуатационное
 #    событие, а не ошибка данных.
 # 10. Ограничение: набор предварительно согласован (нулевые балансы, отсутствие дубликатов),

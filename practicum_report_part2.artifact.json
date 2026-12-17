@@ -1,0 +1,21 @@
+{
+  "output": "practicum_report_part2.docx",
+  "source": "practicum_report_part2.build.cjs",
+  "skill": "word",
+  "assets": [
+    "report_tables_part2.json",
+    "figures/work_05_calendar_comparison.png",
+    "figures/work_05_hourly_comparison.png",
+    "figures/work_05_destination_comparison.png",
+    "figures/work_05_carrier_ranking.png",
+    "figures/work_05_variant_airport_hourly.png",
+    "figures/work_06_validation_thresholds.png",
+    "figures/work_06_test_confusion_matrix.png",
+    "figures/work_06_test_roc_pr.png",
+    "figures/work_06_test_calibration.png",
+    "figures/work_06_variant_tree_depth.png",
+    "figures/work_06_expanding_window.png"
+  ],
+  "build": "multitool-node practicum_report_part2.build.cjs",
+  "verify": "multitool-node --skill word verify.cjs practicum_report_part2.docx"
+}

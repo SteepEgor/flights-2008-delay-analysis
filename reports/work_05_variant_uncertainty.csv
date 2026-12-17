@@ -1,0 +1,2 @@
+estimate_percent,n_flights,wilson_low_percent,wilson_high_percent,bootstrap_low_percent,bootstrap_high_percent,n_days,bootstrap_replicates
+22.292705029451746,68417,21.98238642907154,22.60613497257109,21.263766499250096,23.315589282327885,366,1000

@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.office-verify/
+data/processed/
+/flights_2008.csv
+flights-2008-delay-analysis-main.zip
+ссылка на github.txt

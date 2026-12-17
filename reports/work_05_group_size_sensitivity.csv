@@ -1,0 +1,5 @@
+minimum_group_size,n_eligible_airports,top5_by_delayed15
+100,102,"EWR, MIA, CHS, ORD, JFK"
+500,43,"EWR, MIA, ORD, JFK, LGA"
+1000,21,"EWR, ORD, JFK, LGA, BOS"
+5000,0,

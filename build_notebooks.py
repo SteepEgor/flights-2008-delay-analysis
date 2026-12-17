@@ -30,7 +30,7 @@ def to_notebook(path):
     nb.metadata["kernelspec"] = {"name": "python3", "display_name": "Python 3", "language": "python"}
     nb.metadata["language_info"] = {"name": "python"}
 
-    for chunk in split_cells(path.read_text()):
+    for chunk in split_cells(path.read_text(encoding="utf-8")):
         marker, body = chunk[0], chunk[1:]
         if "[markdown]" in marker:
             text = "\n".join(

@@ -1,0 +1,16 @@
+{
+  "output": "practicum_report.docx",
+  "source": "practicum_report.build.cjs",
+  "skill": "word",
+  "assets": [
+    "report_tables.json",
+    "figures/work_02_time_checks.png",
+    "figures/work_02_cyclic_hour.png",
+    "figures/work_04_arr_delay_hist.png",
+    "figures/work_04_overlay.png",
+    "figures/work_04_by_hour.png",
+    "figures/work_04_monthly.png"
+  ],
+  "build": "multitool-node practicum_report.build.cjs",
+  "verify": "multitool-node --skill word verify.cjs practicum_report.docx"
+}

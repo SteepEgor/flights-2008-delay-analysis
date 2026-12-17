@@ -1,0 +1,9 @@
+metric,value
+selected_carriers,"WN, AA"
+max_cell_size_any_carrier_route_month,15
+common_route_month_cells,67
+common_cells_ge_10,0
+common_cells_ge_50,0
+common_cells_ge_100,0
+max_min_common_cell_size,4
+standardization_min_cell_size,100

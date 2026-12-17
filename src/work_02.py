@@ -39,7 +39,6 @@ FIGURES_DIR = BASE / "figures"
 for directory in (PROCESSED_DIR, REPORTS_DIR, FIGURES_DIR):
     directory.mkdir(parents=True, exist_ok=True)
 
-print("Корень проекта:", BASE)
 
 # %% [markdown]
 # ## Шаг 1. Загрузка исходного файла
@@ -79,7 +78,7 @@ print("Различных календарных дат:", df["FlightDate"].nuni
 # ## Шаг 3. Проверка дня недели
 
 # %%
-df["CalculatedDayOfWeek"] = df["FlightDate"].dt.dayofweek + 1
+df["CalculatedDayOfWeek"] = df["FlightDate"].dt.day_of_week + 1
 df["DayOfWeekMismatch"] = df["CalculatedDayOfWeek"] != df["DayOfWeek"]
 
 mismatch_count = df["DayOfWeekMismatch"].sum()
@@ -96,7 +95,7 @@ display(pd.crosstab(df["DayOfWeek"], df["CalculatedDayOfWeek"]))
 
 # %% [markdown]
 # Расхождений нет: поле `DayOfWeek` согласовано с календарной датой по схеме 1 — понедельник,
-# 7 — воскресенье. Это подтверждает правильность выбранного смещения (`dt.dayofweek + 1`).
+# 7 — воскресенье. Это подтверждает правильность выбранного смещения (`dt.day_of_week + 1`).
 
 # %% [markdown]
 # ## Шаг 4. Разработка функции проверки HHMM
@@ -295,6 +294,53 @@ display(hour_check)
 # нужно для моделей, чувствительных к расстоянию между значениями; для описательной статистики
 # оно не применяется.
 
+# %%
+cyclic_hour_table = pd.DataFrame({"hour": range(24)})
+cyclic_hour_table["sin"] = np.sin(2 * np.pi * cyclic_hour_table["hour"] / 24)
+cyclic_hour_table["cos"] = np.cos(2 * np.pi * cyclic_hour_table["hour"] / 24)
+
+cyclic_sample = df.sample(n=min(10_000, len(df)), random_state=42)
+circle = np.linspace(0, 2 * np.pi, 361)
+
+fig, ax = plt.subplots(figsize=(7, 7))
+ax.plot(np.cos(circle), np.sin(circle), color="gray", linestyle="--", linewidth=1)
+ax.scatter(
+    cyclic_sample["DepartureHourCos"],
+    cyclic_sample["DepartureHourSin"],
+    s=6, alpha=0.06, color="steelblue",
+    label="Рейсы (случайная выборка 10 000)",
+)
+for h in [0, 6, 12, 18, 23]:
+    angle = 2 * np.pi * h / 24
+    ax.scatter([np.cos(angle)], [np.sin(angle)], s=60, color="darkorange", zorder=3)
+    ax.annotate(
+        f"{h:02d}:00", (np.cos(angle), np.sin(angle)),
+        textcoords="offset points", xytext=(8, 6), fontsize=10,
+    )
+ax.set_aspect("equal")
+ax.set_xlim(-1.3, 1.3)
+ax.set_ylim(-1.3, 1.3)
+ax.set_title("Циклическое представление часа отправления")
+ax.set_xlabel("DepartureHourCos")
+ax.set_ylabel("DepartureHourSin")
+ax.legend(loc="lower left", fontsize=9)
+fig.tight_layout()
+fig.savefig(FIGURES_DIR / "work_02_cyclic_hour.png", dpi=150)
+plt.show()
+
+distance_23_0 = float(np.hypot(
+    cyclic_hour_table.loc[23, "cos"] - cyclic_hour_table.loc[0, "cos"],
+    cyclic_hour_table.loc[23, "sin"] - cyclic_hour_table.loc[0, "sin"],
+))
+print("Евклидово расстояние между 23:00 и 00:00 на окружности:",
+      round(distance_23_0, 3))
+
+# %% [markdown]
+# На диаграмме часы 0, 6, 12 и 18 образуют четверти окружности, а 23:00 и 00:00 расположены рядом:
+# расстояние между ними на окружности 0,26, тогда как в обычной линейной шкале — 23 единицы.
+# Поэтому для моделей, чувствительных к расстоянию между значениями, час следует кодировать
+# парой синуса и косинуса; для описательной статистики достаточно исходного часа.
+
 # %% [markdown]
 # ## Шаг 12. Восстановление фактического времени отправления
 
@@ -311,15 +357,43 @@ calculated_actual_dep_minutes = (
 difference = (calculated_actual_dep_minutes - df["DepTime_Minutes"]).abs()
 df["DepTimeDifferenceModuloDay"] = np.minimum(difference, 1440 - difference)
 
-display(df["DepTimeDifferenceModuloDay"].describe())
-print("Доля строк с расхождением более 1 минуты:",
-      f"{(df['DepTimeDifferenceModuloDay'] > 1).mean() * 100:.3f}%")
+expected_dep_defined = df["ActualDepartureDateTimeCalculated"].notna()
+actual_dep_defined = df["DepTime_Minutes"].notna()
+comparison_base_mask = expected_dep_defined & actual_dep_defined
+comparison_base = df.loc[comparison_base_mask, "DepTimeDifferenceModuloDay"]
+
+print("Всего строк:", len(df))
+print("Метка не построена (нет DepDelay):", int((~expected_dep_defined).sum()))
+print("Нет фактического времени DepTime:", int((~actual_dep_defined).sum()))
+print("Строк вне сравнения:", int((~comparison_base_mask).sum()))
+print("База сравнения, строк:", int(comparison_base_mask.sum()))
+display(comparison_base.describe())
+print("Расхождений более 1 минуты на базе сравнения:",
+      int((comparison_base > 1).sum()),
+      f"({(comparison_base > 1).mean() * 100:.3f}%)")
+
+dep_2400_check = df.loc[
+    df["DepTime"] == 2400,
+    ["FlightDate", "UniqueCarrier", "FlightNum", "CRSDepTime", "DepDelay",
+     "DepTime", "DepTime_Minutes", "DepTime_DayShift",
+     "ActualDepartureDateTimeCalculated", "DepTimeDifferenceModuloDay"],
+]
+display(dep_2400_check)
+print("Строк с DepTime = 2400:", len(dep_2400_check))
+print("Из них DepTime_Minutes = 0 и сдвиг суток = 1:",
+      int(((dep_2400_check["DepTime_Minutes"] == 0)
+           & (dep_2400_check["DepTime_DayShift"] == 1)).sum()))
+print("Расхождение по модулю суток равно нулю:",
+      int((dep_2400_check["DepTimeDifferenceModuloDay"] == 0).sum()))
 
 # %% [markdown]
-# Расчётная метка совпадает с `DepTime` с точностью до минуты: расхождения объясняются округлением
-# времени в исходных данных. Это подтверждает, что `DepDelay` и `DepTime` согласованы, а
-# восстановление через задержку корректнее прямого объединения даты с `DepTime`, так как учитывает
-# отправление после полуночи.
+# Проверка выполнена на явной базе: 68 601 строка, где одновременно есть `DepDelay` и `DepTime`.
+# Строки без фактического отправления (1 399 отменённых) исключены из базы и посчитаны отдельно,
+# а не замаскированы под нулевое расхождение. На этой базе расхождение по модулю суток равно нулю
+# во всех строках. Для трёх строк со значением `DepTime = 2400` преобразование даёт 0 минут и
+# сдвиг суток, а расчётная метка через `DepDelay` корректно приходится на 00:00 следующих суток.
+# Это подтверждает согласованность `DepDelay` и `DepTime`; восстановление через задержку корректнее
+# прямого объединения даты с `DepTime`, так как учитывает отправление после полуночи.
 
 # %% [markdown]
 # ## Шаг 13. Формирование маршрута и сортировка
@@ -399,9 +473,9 @@ display(
 )
 
 # %% [markdown]
-# Значение `2400` встречается 37 раз во всех четырёх полях и всегда означает начало следующих суток
-# (00:00). В преобразовании оно даёт 0 минут и `DayShift = 1`; задержка при этом остаётся
-# самостоятельным полем и не искажается.
+# Значение `2400` суммарно встречается 37 раз по четырём полям: 0 в `CRSDepTime`, 5 в `CRSArrTime`,
+# 3 в `DepTime` и 29 в `ArrTime`. Оно всегда означает начало следующих суток (00:00). При
+# преобразовании даёт 0 минут и `DayShift = 1`; задержка остаётся самостоятельным полем и не искажается.
 
 # %%
 fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
@@ -486,10 +560,14 @@ display(w02_summary.to_frame("Значение"))
 # 4. Значение `2400` встречается 37 раз и корректно преобразовано в 00:00 со сдвигом даты на сутки.
 # 5. Расчётная плановая метка прибытия строится прибавлением `CRSElapsedTime` к метке отправления;
 #    она не совпадает с `CRSArrTime` из-за часовых поясов, и это ожидаемо.
-# 6. Восстановление фактического отправления через `DepDelay` согласуется с `DepTime` по времени
-#    суток (расхождение не более минуты), что подтверждает целостность пары полей.
-# 7. Переход через полночь затрагивает рейсы с плановым отправлением после 19:00; их задержки
-#    не отличаются от остальных, то есть явление эксплуатационное, а не аномалия.
+# 6. Восстановление фактического отправления через `DepDelay` проверено на явной базе 68 601 строки
+#    (1 399 строк без `DepTime`/`DepDelay` в сравнение не входят): расхождение по модулю суток равно
+#    нулю во всех строках базы, включая три строки с `DepTime = 2400`.
+# 7. Переход через полночь затрагивает 1 758 рейсов (2,51 %): 89,6 % из них вылетают с 19:00 до
+#    23:59, но 182 рейса — днём (дальние маршруты). Задержки таких рейсов немного выше (средняя
+#    11,1 против 8,0 мин, медиана 1,0 против −2,0 мин, доля ≥ 15 мин 29,9 % против 22,1 %), однако
+#    группы не сопоставимы по маршрутам и времени суток; переход через полночь — нормальное
+#    свойство расписания, а не аномалия.
 # 8. Ограничение: все метки — локальное время аэропортов; между разными часовыми поясами они
 #    несопоставимы, и абсолютная разность времён отправления и прибытия не является
 #    продолжительностью полёта.
